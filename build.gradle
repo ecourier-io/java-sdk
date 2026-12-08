@@ -1,0 +1,139 @@
+plugins {
+    id 'java-library'
+    id 'com.vanniktech.maven.publish' version '0.34.0'
+    id 'checkstyle'
+    id 'com.diffplug.spotless' version '7.2.1'
+    id 'net.ltgt.errorprone' version '4.3.0'
+}
+
+group = 'io.ecourier'
+description = 'Java client for sending and receiving electronic documents through eCourier'
+version = providers.gradleProperty('releaseVersion').getOrElse('0.0.0')
+repositories { mavenCentral() }
+
+dependencies {
+    errorprone 'com.google.errorprone:error_prone_core:2.41.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
+    testImplementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.19.2'
+}
+
+// Package peers share package-private decoding and transport without exporting helpers.
+sourceSets.main.java {
+    srcDirs += [
+        'src/main/errors',
+        'src/main/models/companies',
+        'src/main/models/documents',
+        'src/main/models/enums',
+        'src/main/models/lookup',
+        'src/main/models/participants',
+        'src/main/pagination',
+        'src/main/reading',
+        'src/main/api',
+        'src/main/transport',
+        'src/main/webhooks',
+    ]
+}
+
+spotless {
+    java {
+        target 'src/**/*.java'
+        googleJavaFormat('1.28.0')
+    }
+}
+
+checkstyle { toolVersion = '10.26.1' }
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+    options.compilerArgs.addAll(['-Xlint:all', '-Xdoclint:all/public', '-Werror', '-parameters'])
+}
+
+javadoc {
+    options.addBooleanOption('Xdoclint:all', true)
+    options.addBooleanOption('Werror', true)
+}
+
+test {
+    useJUnitPlatform()
+    def definition = providers.environmentVariable('CONFORMANCE_DIR')
+    inputs.property('runtimeHome', providers.environmentVariable('TEST_JAVA_HOME').getOrElse('build JDK'))
+    // Git HEAD and a clean checkout are verified on every fixture run.
+    outputs.upToDateWhen { !definition.present }
+    outputs.doNotCacheIf('Local conformance checkout must be verified') { definition.present }
+    if (definition.present) { inputs.dir(definition.map { new File(it, 'conformance') }) }
+    inputs.file(providers.environmentVariable('CONFORMANCE_LOCK')).optional()
+    if (providers.environmentVariable('TEST_JAVA_HOME').present) {
+        executable = new File(providers.environmentVariable('TEST_JAVA_HOME').get(), 'bin/java')
+    }
+    testLogging { events 'skipped', 'failed' }
+    systemProperty 'ecourier.packageRepository', layout.buildDirectory.dir('consumer-repository').get().asFile
+    systemProperty 'ecourier.packageVersion', project.version
+    systemProperty 'ecourier.gradleHome', gradle.gradleHomeDir
+    systemProperty 'ecourier.buildJdk', System.getProperty('java.home')
+    systemProperty 'ecourier.readme', file('README.md')
+    inputs.file('README.md')
+    def counts = [fixture: 0, 'must-fail': 0]
+    afterTest { descriptor, result ->
+        counts.keySet().each { kind ->
+            if (descriptor.displayName.startsWith(kind + ' ')) { counts[kind]++ }
+        }
+    }
+    afterSuite { suite, result ->
+        if (!suite.parent) {
+            println definition.present ?
+                "Ran ${counts.fixture} fixtures and ${counts['must-fail']} must-fail cases." :
+                "Conformance fixtures were not run (CONFORMANCE_DIR is unset)."
+        }
+    }
+}
+check.dependsOn javadoc
+
+def versionSource = layout.buildDirectory.dir('generated/sources/version')
+def writeVersion = tasks.register('writeVersion') {
+    inputs.property('sdkVersion', project.version.toString())
+    outputs.dir(versionSource)
+    doLast {
+        def file = versionSource.get().file('io/ecourier/sdk/SdkVersion.java').asFile
+        file.parentFile.mkdirs()
+        file.text = """package io.ecourier.sdk;
+
+final class SdkVersion {
+  static final String VALUE = "${inputs.properties.sdkVersion}";
+  private SdkVersion() {}
+}
+"""
+    }
+}
+sourceSets.main.java.srcDir(writeVersion)
+
+jar { from('README.md', 'LICENSE') }
+
+mavenPublishing {
+    coordinates(project.group.toString(), 'ecourier', project.version.toString())
+    publishToMavenCentral()
+    if (providers.gradleProperty('releaseVersion').present) { signAllPublications() }
+    pom {
+        name = 'eCourier Java SDK'
+        description = project.description
+        url = 'https://github.com/ecourier-io/java-sdk'
+        properties.put('maven.compiler.release', '17')
+        licenses {
+            license { name = 'MIT License'; url = 'https://opensource.org/license/mit' }
+        }
+        developers {
+            developer { id = 'ecourier'; name = 'eCourier ApS'; url = 'https://ecourier.io' }
+        }
+        scm {
+            url = 'https://github.com/ecourier-io/java-sdk'
+            connection = 'scm:git:https://github.com/ecourier-io/java-sdk.git'
+        }
+    }
+}
+
+publishing.repositories.maven {
+    name = 'consumer'
+    url = layout.buildDirectory.dir('consumer-repository')
+}
+test.dependsOn 'publishMavenPublicationToConsumerRepository'
