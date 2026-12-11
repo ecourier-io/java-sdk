@@ -288,11 +288,15 @@ final class Transport {
   }
 
   static void requireUnicode(String text, String argument) {
-    // codePoints combines valid surrogate pairs. Any remaining surrogate is unpaired.
-    if (text.codePoints()
-        .anyMatch(c -> c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE)) {
+    if (malformed(text)) {
       throw new IllegalArgumentException(argument + " must contain well-formed Unicode");
     }
+  }
+
+  static boolean malformed(String text) {
+    // codePoints combines valid surrogate pairs. Any remaining surrogate is unpaired.
+    return text.codePoints()
+        .anyMatch(c -> c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE);
   }
 
   private <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> handler) {

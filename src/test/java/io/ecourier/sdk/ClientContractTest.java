@@ -310,6 +310,22 @@ class ClientContractTest {
   }
 
   @Test
+  void sendsALoneSurrogateInRawJsonAsItsEscape() throws Exception {
+    var options = RequestOptions.builder().json(List.of("lone\uD800")).build();
+    try (var api =
+        new LocalApi(
+            exchange ->
+                LocalApi.reply(
+                    exchange,
+                    200,
+                    new String(
+                        exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)))) {
+      var reply = api.client().request("POST", "/echo", options);
+      assertEquals("[\"lone\\ud800\"]", new String(reply.body(), StandardCharsets.UTF_8));
+    }
+  }
+
+  @Test
   void sendsDeepJsonWithoutRecursingOrDroppingLevels() throws Exception {
     int depth = 1024;
     Object nested = null;

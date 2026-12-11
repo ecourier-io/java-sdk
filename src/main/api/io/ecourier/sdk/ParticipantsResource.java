@@ -95,7 +95,7 @@ public final class ParticipantsResource {
 
   private ParticipantData submit(String method, String path, java.util.Map<String, Object> body) {
     return Fields.response(
-        transport.request(method, path, RequestOptions.builder().json(body).build()),
+        transport.request(method, path, RequestOptions.forModel(body)),
         ParticipantData.class,
         ParticipantData::new);
   }

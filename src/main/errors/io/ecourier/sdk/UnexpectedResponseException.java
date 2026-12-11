@@ -8,10 +8,13 @@ import java.net.http.HttpResponse;
 import java.util.Objects;
 
 /**
- * The complete response could not be read as the expected type. Java object serialization is
- * unsupported because this exception retains the original HTTP response.
+ * A successful response could not be read as the type the method returns. It is raised as it is
+ * when the body is not JSON or not a JSON object. {@link MissingResponseFieldException} and {@link
+ * InvalidResponseFieldException} extend it and name the field. The request succeeded, so this is
+ * not an {@link EcourierException}. Java object serialization is unsupported because this exception
+ * retains the original HTTP response.
  */
-public final class InvalidResponseException extends RuntimeException {
+public class UnexpectedResponseException extends RuntimeException {
   @Serial private static final long serialVersionUID = 1L;
   private final transient HttpResponse<byte[]> response;
 
@@ -22,7 +25,8 @@ public final class InvalidResponseException extends RuntimeException {
    * @param response the reply with the complete body
    * @param cause the decoding failure, if any
    */
-  public InvalidResponseException(String message, HttpResponse<byte[]> response, Throwable cause) {
+  public UnexpectedResponseException(
+      String message, HttpResponse<byte[]> response, Throwable cause) {
     super(message, cause);
     this.response = Objects.requireNonNull(response, "response");
   }
@@ -38,7 +42,7 @@ public final class InvalidResponseException extends RuntimeException {
     throw new NotSerializableException(getClass().getName());
   }
 
-  /** {@return the reply as received} */
+  /** {@return the reply as received, with its complete body} */
   public HttpResponse<byte[]> getResponse() {
     return response;
   }

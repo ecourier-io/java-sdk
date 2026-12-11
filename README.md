@@ -129,6 +129,8 @@ Creating a participant queues registration on its configured channels. Check eac
 
 Omit a builder setter to leave its field out of the request. Call a nullable setter with null to send JSON null. For a participant update, this lets you leave the capability set unchanged or reset it to the default.
 
+Text in a data object reaches the API unchanged. It must be well-formed Unicode. A string with an unpaired surrogate raises `IllegalArgumentException` before the request is sent, and the message names the field, such as `signer.firstName`.
+
 ```java
 static ParticipantData registerParticipant(EcourierClient client, String companyId) {
     var data = CreateParticipantData.builder().companyId(companyId)
@@ -158,9 +160,24 @@ static void lookUp(EcourierClient client, String gln) {
     ParticipantLookupData entry =
         client.lookup().findParticipant(Channel.PEPPOL, IdentifierScheme.GLN, gln);
     HttpResponse<byte[]> raw = client.lookup().get(Channel.PEPPOL, IdentifierScheme.GLN, gln);
-    System.out.println(entry.getEntityName());
+    System.out.println(entry.getEntityName().orElse("No business card"));
+    for (ParticipantLookupContactData contact : entry.getContacts()) {
+        contact.getEmail().ifPresent(System.out::println);
+    }
+    for (ParticipantLookupDocumentTypeData documentType : entry.getDocumentTypes()) {
+        System.out.println(documentType.getType().value());
+        for (ParticipantLookupProfileData profile : documentType.getProfiles()) {
+            if (profile.getSupported()) {
+                System.out.println(profile.getName().orElse(profile.getId()));
+            }
+        }
+    }
 }
 ```
+
+A lookup raises `NotFoundException` when the participant is not registered on the network. A participant can be registered without a business card in the network's directory. Its name, country, registration date and organisation number are then empty, and it has no websites or contacts. Its document types still list what it can receive. The organisation number is also empty when the business card has none, which is usual on Peppol.
+
+Each document type lists the profiles the participant accepts it with. `getSupported()` tells whether eCourier can send and receive documents with a profile. The business card also gives `getGeoInfo()`, `getAdditionalInfo()` and `getWebsites()`.
 
 ## Documents
 
@@ -217,7 +234,7 @@ static DocumentData acknowledge(EcourierClient client, String id, boolean delive
 }
 ```
 
-HTML and PDF rendering are experimental and support invoices and credit notes. Both methods raise `GoneException` (HTTP 410) when the XML is no longer stored, and `ValidationException` (HTTP 422) when the document type is unsupported or rendering fails.
+HTML and PDF rendering are experimental. Only invoices and credit notes have a rendering, and XRechnung Extension documents have none. Both methods raise `GoneException` (HTTP 410) when the XML is no longer stored, and `ValidationException` (HTTP 422) when the document type has no rendering or the document cannot be rendered.
 
 Only received documents in Ready or Delivered status can be acknowledged. The default `markDelivered(id)` sets the status to Delivered. Passing `delivered(false)` returns it to Ready.
 
@@ -235,6 +252,7 @@ The caller closes the streams returned by the rendering methods. The request tim
 | 410 | GoneException |
 | 422 | ValidationException |
 | 424 | FailedDependencyException |
+| 429 | RateLimitExceededException |
 | Other unsuccessful status | EcourierException |
 
 ```java
@@ -254,7 +272,56 @@ static void updateName(EcourierClient client, String id, String name) {
 }
 ```
 
-Read the server message with `getMessage()`. Treat it and the original response bytes as customer data. Java object serialization is unsupported for exceptions that carry the original HTTP response. A transport failure raises `NetworkException` with its cause. Successful HTTP responses can raise `MissingResponseFieldException` or `InvalidResponseException` during decoding.
+Read the server message with `getMessage()`. Treat it and the original response bytes as customer data. `getResponse()` gives the original HTTP response with its bytes. Java object serialization is unsupported for exceptions that carry it.
+
+### Rate limits
+
+The API limits how many requests a team can make in a minute. Above the limit it answers with HTTP 429, which raises `RateLimitExceededException` with the error code `Api.RateLimitExceeded`. The SDK does not send the request again.
+
+```java
+static void findLater(EcourierClient client, String id) throws InterruptedException {
+    try {
+        client.documents().find(id);
+    } catch (RateLimitExceededException error) {
+        int seconds = error.getRetryAfter().orElse(60);
+        error.getLimit().ifPresent(System.out::println);
+        error.getRemaining().ifPresent(System.out::println);
+        error.getResetsAt().ifPresent(System.out::println);
+        Thread.sleep(Duration.ofSeconds(seconds).toMillis());
+    }
+}
+```
+
+`getRetryAfter()` is the number of seconds to wait before trying again. `getLimit()` is the number of requests allowed in a minute, `getRemaining()` the number left in the current minute, and `getResetsAt()` the instant the limit resets. Each is read from a header of the response and is empty when the header is missing or is not a whole number.
+
+### Failures without an error response
+
+Two kinds of failure are not an `EcourierException`, because the API did not answer with an error.
+
+| Exception | When |
+| --- | --- |
+| NetworkException | No response arrived, such as a failed connection or a timeout. It has the underlying failure as its cause. |
+| UnexpectedResponseException | The request succeeded, and the response is not what this version of the SDK can read. |
+
+`UnexpectedResponseException` is raised as it is when the body is not JSON or not a JSON object. Two exceptions extend it and name the model and the wire field with `getDataClass()` and `getField()`. `MissingResponseFieldException` is for a required field that is missing. `InvalidResponseFieldException` is for a value its field cannot hold, such as a number in place of text. All three keep the HTTP response.
+
+```java
+static void findSafely(EcourierClient client, String id) {
+    try {
+        client.documents().find(id);
+    } catch (EcourierException error) {
+        System.out.println(error.getStatus());
+    } catch (NetworkException error) {
+        System.out.println("No answer from the API");
+    } catch (MissingResponseFieldException error) {
+        System.out.println(error.getDataClass() + " lacks " + error.getField());
+    } catch (InvalidResponseFieldException error) {
+        System.out.println(error.getDataClass() + " cannot hold " + error.getField());
+    } catch (UnexpectedResponseException error) {
+        System.out.println(error.getResponse().statusCode());
+    }
+}
+```
 
 ## Webhooks
 

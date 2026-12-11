@@ -67,7 +67,7 @@ public final class CompaniesResource {
    * @return the registered company
    */
   public CompanyData create(CreateCompanyData company) {
-    return submit("POST", "/companies", RequestOptions.builder().json(company.body()).build());
+    return submit("POST", "/companies", RequestOptions.forModel(company.body()));
   }
 
   /**
@@ -79,9 +79,7 @@ public final class CompaniesResource {
    */
   public CompanyData update(String company, UpdateCompanyData data) {
     return submit(
-        "PATCH",
-        "/companies/" + Transport.segment(company),
-        RequestOptions.builder().json(data.body()).build());
+        "PATCH", "/companies/" + Transport.segment(company), RequestOptions.forModel(data.body()));
   }
 
   /**

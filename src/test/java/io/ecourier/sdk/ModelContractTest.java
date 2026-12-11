@@ -40,8 +40,8 @@ class ModelContractTest {
     try {
       builder = model.getMethod("builder");
     } catch (NoSuchMethodException ex) {
-      // A response model is read from JSON. Its one primitive field needs a value.
-      var fields = Fields.event(Map.of("signed", false), model.getSimpleName());
+      // A response model is read from JSON. A primitive field needs a value.
+      var fields = Fields.event(Map.of("signed", false, "supported", false), model.getSimpleName());
       return model.getDeclaredConstructor(Fields.class).newInstance(fields);
     }
     Object request = builder.invoke(null);

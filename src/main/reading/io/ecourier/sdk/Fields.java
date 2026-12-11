@@ -5,6 +5,7 @@ import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -18,29 +19,38 @@ final class Fields {
               + "(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])");
   private final Map<?, ?> object;
   private final String type;
-  private final boolean webhook;
+  private final String place;
+  // The HTTP response being read. A webhook body has none.
+  private final HttpResponse<byte[]> response;
 
-  private Fields(Object value, String type, boolean webhook) {
+  private Fields(Object value, String type, String place, HttpResponse<byte[]> response) {
     if (!(value instanceof Map<?, ?> map)) {
       throw new IllegalArgumentException("Expected object for " + type);
     }
     this.object = map;
     this.type = type;
-    this.webhook = webhook;
+    this.place = place;
+    this.response = response;
   }
 
   static <T> T response(HttpResponse<byte[]> response, Class<T> type, Function<Fields, T> read) {
-    try {
-      return read.apply(new Fields(JsonReader.parse(response.body()), type.getSimpleName(), false));
-    } catch (IllegalArgumentException ex) {
-      throw new InvalidResponseException(description(type.getSimpleName(), ex), response, ex);
-    }
+    return read.apply(body(response, type.getSimpleName()));
   }
 
-  private static String description(String model, IllegalArgumentException error) {
-    return error instanceof InvalidField
-        ? "Could not read " + model + ": " + error.getMessage()
-        : "Could not read " + model;
+  static <T> Page<T> pageResponse(
+      HttpResponse<byte[]> response,
+      Class<T> item,
+      Function<Fields, T> read,
+      Page.Metadata metadata) {
+    return body(response, "Page").page(item, read, metadata);
+  }
+
+  private static Fields body(HttpResponse<byte[]> response, String type) {
+    try {
+      return new Fields(JsonReader.parse(response.body()), type, "", response);
+    } catch (IllegalArgumentException ex) {
+      throw new UnexpectedResponseException("Could not read " + type, response, ex);
+    }
   }
 
   private static final class InvalidField extends IllegalArgumentException {
@@ -52,28 +62,30 @@ final class Fields {
   }
 
   static Fields event(Object value, String type) {
-    return new Fields(value, type, true);
+    return new Fields(value, type, "", null);
   }
 
   <T> T required(String name, Function<Object, T> parse) {
     Object value = object.get(name);
     if (value == null) {
-      if (webhook) {
+      if (response == null) {
         return null;
       }
-      throw new MissingResponseFieldException(type, name);
+      throw new MissingResponseFieldException(type, place + name, response);
     }
     return convert(name, value, parse);
   }
 
-  private static <T> T convert(String name, Object value, Function<Object, T> parse) {
+  private <T> T convert(String name, Object value, Function<Object, T> parse) {
     try {
       return parse.apply(value);
+    } catch (InvalidField nested) {
+      throw nested;
     } catch (IllegalArgumentException | DateTimeException ex) {
-      if (ex instanceof InvalidField field) {
-        throw field;
+      if (response == null) {
+        throw new InvalidField(name, ex);
       }
-      throw new InvalidField(name, ex);
+      throw new InvalidResponseFieldException(type, place + name, response, ex);
     }
   }
 
@@ -82,7 +94,7 @@ final class Fields {
   }
 
   <T> List<T> list(String name, Function<Object, T> parse) {
-    if (webhook && object.get(name) == null) {
+    if (response == null && object.get(name) == null) {
       return List.of();
     }
     return required(name, value -> array(value, parse));
@@ -96,7 +108,7 @@ final class Fields {
   }
 
   <T> Function<Object, T> model(Class<T> model, Function<Fields, T> read) {
-    return value -> read.apply(new Fields(value, model.getSimpleName(), webhook));
+    return value -> read.apply(new Fields(value, model.getSimpleName(), "", response));
   }
 
   static Integer integer(Object value) {
@@ -110,35 +122,19 @@ final class Fields {
     throw new IllegalArgumentException("Expected integer");
   }
 
-  <T> Page<T> page(Class<T> item, Function<Fields, T> read, Page.Metadata metadata) {
+  private <T> Page<T> page(Class<T> item, Function<Fields, T> read, Page.Metadata metadata) {
     var items = list("data", model(item, read));
-    var meta = required("meta", value -> new Fields(value, "Page", false));
-    int last = meta.meta("last_page");
+    var meta = required("meta", value -> new Fields(value, "Page", "meta.", response));
+    int last = meta.required("last_page", Fields::integer);
     if (metadata == Page.Metadata.LAST_PAGE_ONLY) {
       return new Page<>(items, 0, last, 0, 0);
     }
     return new Page<>(
-        items, meta.meta("current_page"), last, meta.meta("per_page"), meta.meta("total"));
-  }
-
-  private int meta(String field) {
-    if (object.get(field) == null) {
-      throw new MissingResponseFieldException("Page", "meta." + field);
-    }
-    return required(field, Fields::integer);
-  }
-
-  static <T> Page<T> pageResponse(
-      HttpResponse<byte[]> response,
-      Class<T> item,
-      Function<Fields, T> read,
-      Page.Metadata metadata) {
-    try {
-      return new Fields(JsonReader.parse(response.body()), "Page", false)
-          .page(item, read, metadata);
-    } catch (IllegalArgumentException ex) {
-      throw new InvalidResponseException(description("Page", ex), response, ex);
-    }
+        items,
+        meta.required("current_page", Fields::integer),
+        last,
+        meta.required("per_page", Fields::integer),
+        meta.required("total", Fields::integer));
   }
 
   static String string(Object value) {
@@ -160,7 +156,13 @@ final class Fields {
     if (!match.matches() || match.group(1).startsWith("0000")) {
       throw new IllegalArgumentException("Invalid timestamp");
     }
-    var local = LocalDateTime.parse(match.group(1));
+    LocalDateTime local;
+    try {
+      local = LocalDateTime.parse(match.group(1));
+    } catch (DateTimeParseException ex) {
+      // The JDK message quotes the timestamp. Keep the error type and position without the text.
+      throw new DateTimeParseException("Timestamp is not in the calendar", "", ex.getErrorIndex());
+    }
     String offset = match.group(2);
     if (offset.equals("Z")) {
       return local.toInstant(ZoneOffset.UTC);

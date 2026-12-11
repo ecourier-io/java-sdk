@@ -30,6 +30,7 @@ final class ApiErrors {
       case 410 -> new GoneException(message, response, code);
       case 422 -> new ValidationException(message, response, code, errors(fields, key));
       case 424 -> new FailedDependencyException(message, response, code);
+      case 429 -> new RateLimitExceededException(message, response, code);
       default -> new EcourierException(message, response, code);
     };
   }
