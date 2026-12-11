@@ -72,9 +72,11 @@ public final class DocumentsResource {
    * @return the assigned document identifier
    */
   public SendDocumentData sendJson(Channel channel, InvoiceDocumentData document) {
+    // Both top-level fields already have their public argument names.
     return send(
         "/documents/json",
-        RequestOptions.forModel(Map.of("channel", channel.value(), "document", document.body())));
+        RequestOptions.forModel(
+            "", Map.of("channel", channel.value(), "document", document.body())));
   }
 
   /**

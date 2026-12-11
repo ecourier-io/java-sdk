@@ -67,7 +67,8 @@ class RequestFieldsTest {
           assertThrows(
               IllegalArgumentException.class,
               () -> companies.submitAuthorisationPdf("registration", data));
-      assertEquals("signer." + field + " must contain well-formed Unicode", error.getMessage());
+      assertEquals(
+          "data.signer." + field + " must contain well-formed Unicode", error.getMessage());
       assertEquals(0, calls.get());
     }
   }
@@ -98,7 +99,8 @@ class RequestFieldsTest {
             })) {
       var companies = api.client().companies();
       var error = assertThrows(IllegalArgumentException.class, () -> companies.create(data));
-      assertEquals("signer." + field + " must contain well-formed Unicode", error.getMessage());
+      assertEquals(
+          "company.signer." + field + " must contain well-formed Unicode", error.getMessage());
       assertEquals(0, calls.get());
     }
   }

@@ -67,7 +67,8 @@ public final class ParticipantsResource {
    * @return the newly created eCourier participant
    */
   public ParticipantData create(CreateParticipantData participant) {
-    return submit("POST", "/participants", participant.body());
+    return submit(
+        "POST", "/participants", RequestOptions.forModel("participant", participant.body()));
   }
 
   /**
@@ -78,7 +79,10 @@ public final class ParticipantsResource {
    * @return the updated participant
    */
   public ParticipantData update(String participant, UpdateParticipantData data) {
-    return submit("PATCH", "/participants/" + Transport.segment(participant), data.body());
+    return submit(
+        "PATCH",
+        "/participants/" + Transport.segment(participant),
+        RequestOptions.forModel("data", data.body()));
   }
 
   /**
@@ -93,10 +97,8 @@ public final class ParticipantsResource {
         RequestOptions.builder().build());
   }
 
-  private ParticipantData submit(String method, String path, java.util.Map<String, Object> body) {
+  private ParticipantData submit(String method, String path, RequestOptions options) {
     return Fields.response(
-        transport.request(method, path, RequestOptions.forModel(body)),
-        ParticipantData.class,
-        ParticipantData::new);
+        transport.request(method, path, options), ParticipantData.class, ParticipantData::new);
   }
 }

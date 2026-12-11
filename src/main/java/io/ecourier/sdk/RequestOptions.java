@@ -30,9 +30,9 @@ public final class RequestOptions {
     return builder().query(query).build();
   }
 
-  static RequestOptions forModel(Map<String, Object> body) {
+  static RequestOptions forModel(String argument, Map<String, Object> body) {
     var builder = builder();
-    builder.json = JsonWriter.model(body);
+    builder.json = JsonWriter.model(argument, body);
     return builder.build();
   }
 
@@ -72,7 +72,8 @@ public final class RequestOptions {
     }
 
     /**
-     * Sets a JSON body. A null value sends JSON null.
+     * Sets a JSON body. String values and object keys must contain well-formed Unicode. A null
+     * value sends JSON null.
      *
      * @param json a JSON scalar, list or string-keyed map
      * @return this builder

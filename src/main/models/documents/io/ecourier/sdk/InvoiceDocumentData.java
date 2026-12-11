@@ -59,7 +59,12 @@ public final class InvoiceDocumentData {
     return id;
   }
 
-  /** {@return the document UUID in its original spelling} */
+  /**
+   * {@return the supplied document UUID in its original spelling, or empty if none was supplied} On
+   * NemHandel, eCourier writes the UUID to the document XML and returns it as {@code ubl.uuid}. If
+   * you omit it, eCourier generates one. Peppol ignores this field. Resending an invoice with the
+   * same UUID can deliver it twice.
+   */
   public Optional<String> getUuid() {
     return Optional.ofNullable(uuid);
   }
@@ -214,6 +219,10 @@ public final class InvoiceDocumentData {
 
     /**
      * Sets the document UUID in its original spelling.
+     *
+     * <p>On NemHandel, eCourier writes the UUID to the document XML and returns it as {@code
+     * ubl.uuid}. If you omit it, eCourier generates one. Peppol ignores this field. Resending an
+     * invoice with the same UUID can deliver it twice.
      *
      * @param uuid the value to send
      * @return this builder

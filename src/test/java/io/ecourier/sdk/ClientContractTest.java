@@ -310,8 +310,35 @@ class ClientContractTest {
   }
 
   @Test
-  void sendsALoneSurrogateInRawJsonAsItsEscape() throws Exception {
-    var options = RequestOptions.builder().json(List.of("lone\uD800")).build();
+  void rejectsMalformedTopLevelJsonString() {
+    var error =
+        assertThrows(
+            IllegalArgumentException.class, () -> RequestOptions.builder().json("private\uD800"));
+    assertEquals("json must contain well-formed Unicode", error.getMessage());
+  }
+
+  @Test
+  void identifiesMalformedNestedJsonString() {
+    var payload = Map.of("lines", List.of(Map.of("item_description", "private\uDC00")));
+    var error =
+        assertThrows(IllegalArgumentException.class, () -> RequestOptions.builder().json(payload));
+    assertEquals(
+        "json.lines[0].item_description must contain well-formed Unicode", error.getMessage());
+  }
+
+  @Test
+  void identifiesContainingObjectForMalformedJsonKey() {
+    var payload = Map.of("lines", List.of(Map.of("private\uD800", 1)));
+    var error =
+        assertThrows(IllegalArgumentException.class, () -> RequestOptions.builder().json(payload));
+    assertEquals(
+        "Object key at json.lines[0] must contain well-formed Unicode", error.getMessage());
+  }
+
+  @Test
+  void sendsValidUnicodeInJsonKeysAndValues() throws Exception {
+    String text = "A\uD842\uDFB7\uFFFD";
+    var options = RequestOptions.builder().json(Map.of(text, text)).build();
     try (var api =
         new LocalApi(
             exchange ->
@@ -321,7 +348,7 @@ class ClientContractTest {
                     new String(
                         exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)))) {
       var reply = api.client().request("POST", "/echo", options);
-      assertEquals("[\"lone\\ud800\"]", new String(reply.body(), StandardCharsets.UTF_8));
+      assertEquals(text, FixtureData.JSON.readTree(reply.body()).required(text).textValue());
     }
   }
 

@@ -46,8 +46,8 @@ final class JsonWriter {
     return new JsonWriter("json", false).write(value);
   }
 
-  static byte[] model(Map<String, Object> body) {
-    return new JsonWriter("", true).write(body);
+  static byte[] model(String argument, Map<String, Object> body) {
+    return new JsonWriter(argument, true).write(body);
   }
 
   private byte[] write(Object value) {
@@ -64,7 +64,7 @@ final class JsonWriter {
     } else if (value instanceof List<?> list) {
       open(list, list.iterator(), '[');
     } else if (value instanceof String text) {
-      quote(text);
+      quote(text, "");
     } else if (value == null || value instanceof Boolean || number(value)) {
       output.append(value);
     } else {
@@ -106,7 +106,7 @@ final class JsonWriter {
     if (!(entry.getKey() instanceof String field)) {
       throw invalid();
     }
-    quote(field);
+    quote(field, "Object key at ");
     output.append(':');
     path.append(path.isEmpty() ? "" : ".").append(field);
     value(entry.getValue());
@@ -138,10 +138,10 @@ final class JsonWriter {
     return WIRE_WORD.matcher(path).replaceAll(word -> word.group(1).toUpperCase(Locale.ROOT));
   }
 
-  private void quote(String text) {
-    // A lone surrogate in a model's text cannot reach the API as the text the caller gave.
-    if (model && Transport.malformed(text)) {
-      throw new IllegalArgumentException(place() + " must contain well-formed Unicode");
+  private void quote(String text, String errorPrefix) {
+    if (Transport.malformed(text)) {
+      throw new IllegalArgumentException(
+          errorPrefix + place() + " must contain well-formed Unicode");
     }
     output.append('"');
     for (int index = 0; index < text.length(); index++) {
