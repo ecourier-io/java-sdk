@@ -6,6 +6,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,7 +23,7 @@ class ErrorContractTest {
       RuntimeException error =
           status == 422
               ? assertThrows(ValidationException.class, () -> companies.find("id"))
-              : assertThrows(InvalidResponseException.class, () -> companies.find("id"));
+              : assertThrows(UnexpectedResponseException.class, () -> companies.find("id"));
       try (var output = new java.io.ObjectOutputStream(java.io.OutputStream.nullOutputStream())) {
         var refusal =
             assertThrows(java.io.NotSerializableException.class, () -> output.writeObject(error));
@@ -64,13 +65,20 @@ class ErrorContractTest {
   }
 
   @Test
-  void decodingErrorRequiresTheOriginalResponse() {
+  void decodingErrorsRequireTheOriginalResponse() {
     assertThrows(
-        NullPointerException.class, () -> new InvalidResponseException("unreadable", null, null));
+        NullPointerException.class,
+        () -> new UnexpectedResponseException("unreadable", null, null));
+    assertThrows(
+        NullPointerException.class,
+        () -> new MissingResponseFieldException("Order", "reference", null));
+    assertThrows(
+        NullPointerException.class,
+        () -> new InvalidResponseFieldException("Order", "reference", null, null));
   }
 
   @Test
-  void constructsEveryErrorWithItsMembers() throws Exception {
+  void constructsEveryApiErrorWithItsMembers() throws Exception {
     try (var api = new LocalApi(exchange -> LocalApi.reply(exchange, 200, "bytes"))) {
       HttpResponse<byte[]> response = api.client().request("GET", "/local");
       var validation =
@@ -85,6 +93,7 @@ class ErrorContractTest {
               new NotFoundException("message", response, "code"),
               new GoneException("message", response, "code"),
               new FailedDependencyException("message", response, "code"),
+              new RateLimitExceededException("message", response, "code"),
               validation)) {
         assertEquals("message", error.getMessage());
         assertEquals(Optional.of("code"), error.getErrorCode());
@@ -92,17 +101,91 @@ class ErrorContractTest {
         assertSame(response, error.getResponse());
       }
       assertEquals(Map.of("name", List.of("missing")), validation.getErrors());
+      assertEquals(
+          Optional.empty(), new NotFoundException("message", response, null).getErrorCode());
+    }
+  }
+
+  @Test
+  void constructsARateLimitErrorFromTheHeadersOfItsResponse() throws Exception {
+    try (var api =
+        new LocalApi(
+            exchange -> {
+              var headers = exchange.getResponseHeaders();
+              headers.set("Retry-After", "42");
+              headers.set("X-RateLimit-Limit", "300");
+              headers.set("X-RateLimit-Remaining", "7");
+              headers.set("X-RateLimit-Reset", "1796979642");
+              LocalApi.reply(exchange, 200, "bytes");
+            })) {
+      var error =
+          new RateLimitExceededException("slow down", api.client().request("GET", "/local"), null);
+      assertEquals(Optional.of(42), error.getRetryAfter());
+      assertEquals(Optional.of(300), error.getLimit());
+      assertEquals(Optional.of(7), error.getRemaining());
+      assertEquals(Optional.of(Instant.parse("2026-12-11T09:00:42Z")), error.getResetsAt());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"", "-1", "+1", "1.0", "1e3", "0x10", "4 2", "99999999999999999999999999"})
+  void rateLimitMembersAreEmptyForHeadersThatAreNotWholeNumbers(String value) throws Exception {
+    try (var api =
+        new LocalApi(
+            exchange -> {
+              var headers = exchange.getResponseHeaders();
+              headers.set("Retry-After", value);
+              headers.set("X-RateLimit-Reset", value);
+              LocalApi.reply(exchange, 429, "{}");
+            })) {
+      var client = api.client();
+      var error =
+          assertThrows(RateLimitExceededException.class, () -> client.request("GET", "/local"));
+      assertEquals(Optional.empty(), error.getRetryAfter());
+      assertEquals(Optional.empty(), error.getLimit());
+      assertEquals(Optional.empty(), error.getResetsAt());
+    }
+  }
+
+  @Test
+  void constructsEveryOtherErrorWithItsMembers() throws Exception {
+    try (var api = new LocalApi(exchange -> LocalApi.reply(exchange, 200, "bytes"))) {
+      HttpResponse<byte[]> response = api.client().request("GET", "/local");
       var cause = new IllegalStateException("cause");
-      var invalid = new InvalidResponseException("unreadable", response, cause);
-      assertEquals("unreadable", invalid.getMessage());
-      assertSame(response, invalid.getResponse());
-      assertSame(cause, invalid.getCause());
+      var unexpected = new UnexpectedResponseException("unreadable", response, cause);
+      assertEquals("unreadable", unexpected.getMessage());
+      assertSame(response, unexpected.getResponse());
+      assertSame(cause, unexpected.getCause());
       var network = new NetworkException("offline", cause);
       assertSame(cause, network.getCause());
       assertEquals("offline", network.getMessage());
-      var missing = new MissingResponseFieldException("Order", "reference");
+      var missing = new MissingResponseFieldException("Order", "reference", response);
       assertEquals("Order", missing.getDataClass());
       assertEquals("reference", missing.getField());
+      assertSame(response, missing.getResponse());
+      var invalid = new InvalidResponseFieldException("Order", "total", response, cause);
+      assertEquals("Order", invalid.getDataClass());
+      assertEquals("total", invalid.getField());
+      assertSame(response, invalid.getResponse());
+      assertSame(cause, invalid.getCause());
+    }
+  }
+
+  @Test
+  void fieldErrorsAreUnexpectedResponsesAndNotApiErrors() throws Exception {
+    try (var api = new LocalApi(exchange -> LocalApi.reply(exchange, 200, "bytes"))) {
+      HttpResponse<byte[]> response = api.client().request("GET", "/local");
+      List<RuntimeException> errors =
+          List.of(
+              new MissingResponseFieldException("Order", "reference", response),
+              new InvalidResponseFieldException("Order", "total", response, null));
+      for (RuntimeException error : errors) {
+        assertInstanceOf(UnexpectedResponseException.class, error);
+        assertFalse(error instanceof EcourierException);
+      }
+      assertEquals("Missing Order field reference", errors.get(0).getMessage());
+      assertEquals("Invalid Order field total", errors.get(1).getMessage());
     }
   }
 
@@ -117,22 +200,56 @@ class ErrorContractTest {
   }
 
   @Test
-  void parsingFailureKeepsCauseAndHidesBody() throws Exception {
-    String body = "sensitive data returned by proxy";
+  void malformedJsonKeepsTheParserCauseAndTheBytesWithoutPrintingThem() throws Exception {
+    String body = "{\"name\": \"Sensitive Trading\", \"contact\": sensitive@example.org}";
     try (var api = new LocalApi(exchange -> LocalApi.reply(exchange, 200, body))) {
       var client = api.client();
       var error =
-          assertThrows(InvalidResponseException.class, () -> client.companies().find("acme"));
-      assertNotNull(error.getCause());
-      assertFalse(error.getMessage().contains(body));
+          assertThrows(UnexpectedResponseException.class, () -> client.companies().find("acme"));
+      assertEquals(UnexpectedResponseException.class, error.getClass());
+      var cause = assertInstanceOf(IllegalArgumentException.class, error.getCause());
+      assertEquals("Invalid JSON", cause.getMessage());
+      String printed = printed(error);
+      assertTrue(printed.contains("Caused by: java.lang.IllegalArgumentException: Invalid JSON"));
+      assertFalse(printed.toLowerCase(java.util.Locale.ROOT).contains("sensitive"));
+      assertArrayEquals(body.getBytes(StandardCharsets.UTF_8), error.getResponse().body());
     }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"73737373", "\"7373-02-30T12:00:00Z\"", "\"yesterday 7373\""})
+  void invalidFieldErrorNamesTheFieldAndNeverTheValue(String value) throws Exception {
+    String body =
+        "{\"id\":\"1\",\"name\":\"Acme\",\"mode\":\"Live\",\"company_no\":\"1\","
+            + "\"created_at\":"
+            + value
+            + "}";
+    try (var api = new LocalApi(exchange -> LocalApi.reply(exchange, 200, body))) {
+      var client = api.client();
+      var error =
+          assertThrows(InvalidResponseFieldException.class, () -> client.companies().find("acme"));
+      assertEquals("CompanyData", error.getDataClass());
+      assertEquals("created_at", error.getField());
+      assertEquals("Invalid CompanyData field created_at", error.getMessage());
+      assertNotNull(error.getCause());
+      assertFalse(printed(error).contains(value.replace("\"", "")));
+      assertArrayEquals(body.getBytes(StandardCharsets.UTF_8), error.getResponse().body());
+    }
+  }
+
+  private static String printed(Throwable error) {
+    var text = new StringWriter();
+    error.printStackTrace(new PrintWriter(text));
+    return text.toString();
+  }
+
   @Test
-  void nestedResponseIsInvalid() throws Exception {
+  void nestedResponseIsUnexpected() throws Exception {
     try (var api = new LocalApi(exchange -> LocalApi.reply(exchange, 200, deep()))) {
       var client = api.client();
-      assertThrows(InvalidResponseException.class, () -> client.companies().find("acme"));
+      var error =
+          assertThrows(UnexpectedResponseException.class, () -> client.companies().find("acme"));
+      assertEquals(UnexpectedResponseException.class, error.getClass());
     }
   }
 
@@ -164,9 +281,8 @@ class ErrorContractTest {
   void networkErrorPrintsStackAndCause() {
     var cause = new java.io.IOException("remote closed");
     var error = new NetworkException("Read failed", cause);
-    var text = new StringWriter();
-    error.printStackTrace(new PrintWriter(text));
-    assertTrue(text.toString().contains("Caused by: java.io.IOException: remote closed"));
-    assertTrue(text.toString().contains("at " + getClass().getName()));
+    String text = printed(error);
+    assertTrue(text.contains("Caused by: java.io.IOException: remote closed"));
+    assertTrue(text.contains("at " + getClass().getName()));
   }
 }

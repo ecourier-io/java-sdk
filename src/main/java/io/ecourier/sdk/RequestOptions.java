@@ -30,6 +30,12 @@ public final class RequestOptions {
     return builder().query(query).build();
   }
 
+  static RequestOptions forModel(Map<String, Object> body) {
+    var builder = builder();
+    builder.json = JsonWriter.model(body);
+    return builder.build();
+  }
+
   /** Configures a request under the client's base URL. */
   public static final class Builder {
     private Map<String, List<String>> query = Map.of();

@@ -72,8 +72,9 @@ public final class DocumentsResource {
    * @return the assigned document identifier
    */
   public SendDocumentData sendJson(Channel channel, InvoiceDocumentData document) {
-    var body = Map.of("channel", channel.value(), "document", document.body());
-    return send("/documents/json", RequestOptions.builder().json(body).build());
+    return send(
+        "/documents/json",
+        RequestOptions.forModel(Map.of("channel", channel.value(), "document", document.body())));
   }
 
   /**
@@ -133,7 +134,8 @@ public final class DocumentsResource {
    * @param document the eCourier document identifier
    * @return the content stream, which the caller closes
    * @throws GoneException if the XML is no longer stored (HTTP 410)
-   * @throws ValidationException if the document type is unsupported or rendering fails (HTTP 422)
+   * @throws ValidationException if the document type has no rendering, as for an XRechnung
+   *     Extension document, or rendering fails (HTTP 422)
    */
   public InputStream renderAsHtml(String document) {
     return renderAsHtml(document, DocumentsRenderAsHtmlOptions.builder().build());
@@ -147,7 +149,8 @@ public final class DocumentsResource {
    * @param options rendering settings
    * @return the content stream, which the caller closes
    * @throws GoneException if the XML is no longer stored (HTTP 410)
-   * @throws ValidationException if the document type is unsupported or rendering fails (HTTP 422)
+   * @throws ValidationException if the document type has no rendering, as for an XRechnung
+   *     Extension document, or rendering fails (HTTP 422)
    */
   public InputStream renderAsHtml(String document, DocumentsRenderAsHtmlOptions options) {
     var request = RequestOptions.builder();
@@ -163,7 +166,8 @@ public final class DocumentsResource {
    * @param document the eCourier document identifier
    * @return the content stream, which the caller closes
    * @throws GoneException if the XML is no longer stored (HTTP 410)
-   * @throws ValidationException if the document type is unsupported or rendering fails (HTTP 422)
+   * @throws ValidationException if the document type has no rendering, as for an XRechnung
+   *     Extension document, or rendering fails (HTTP 422)
    */
   public InputStream renderAsPdf(String document) {
     return renderAsPdf(document, DocumentsRenderAsPdfOptions.builder().build());
@@ -177,7 +181,8 @@ public final class DocumentsResource {
    * @param options rendering settings
    * @return the content stream, which the caller closes
    * @throws GoneException if the XML is no longer stored (HTTP 410)
-   * @throws ValidationException if the document type is unsupported or rendering fails (HTTP 422)
+   * @throws ValidationException if the document type has no rendering, as for an XRechnung
+   *     Extension document, or rendering fails (HTTP 422)
    */
   public InputStream renderAsPdf(String document, DocumentsRenderAsPdfOptions options) {
     var request = RequestOptions.builder();

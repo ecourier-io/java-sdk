@@ -11,12 +11,17 @@ public final class LookupResource {
   }
 
   /**
-   * Looks up a participant in a network registry.
+   * Looks up a participant by channel, scheme and identifier. The result has its business card from
+   * the network's directory, and the document types and profiles it can receive. A participant can
+   * be registered on the network without a business card. The business card fields are then empty.
    *
    * @param channel the network to search
    * @param scheme the identifier scheme
    * @param participantId the identifier within the scheme
-   * @return the directory registration
+   * @return the participant as found on the network
+   * @throws NotFoundException if the participant is not registered on the network (HTTP 404)
+   * @throws FailedDependencyException if the network's lookup service could not be reached, or gave
+   *     an invalid answer (HTTP 424)
    */
   public ParticipantLookupData findParticipant(
       Channel channel, IdentifierScheme scheme, String participantId) {
@@ -33,6 +38,9 @@ public final class LookupResource {
    * @param scheme the identifier scheme
    * @param participantId the identifier within the scheme
    * @return the response including its original body
+   * @throws NotFoundException if the participant is not registered on the network (HTTP 404)
+   * @throws FailedDependencyException if the network's lookup service could not be reached, or gave
+   *     an invalid answer (HTTP 424)
    */
   public HttpResponse<byte[]> get(Channel channel, IdentifierScheme scheme, String participantId) {
     return transport.get(

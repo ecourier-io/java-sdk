@@ -9,12 +9,17 @@ import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 final class JsonWriter {
+  private static final Pattern WIRE_WORD = Pattern.compile("_([a-z])");
   private final StringBuilder output = new StringBuilder();
-  private final StringBuilder path = new StringBuilder("json");
+  private final StringBuilder path;
+  // A model's body has wire names. Its fields are named in errors as a caller wrote them.
+  private final boolean model;
   private final ArrayDeque<Container> stack = new ArrayDeque<>();
   // Identity distinguishes a cycle from equal collections and avoids calling their hashCode().
   private final Set<Object> ancestors = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -32,15 +37,25 @@ final class JsonWriter {
     }
   }
 
-  private JsonWriter() {}
+  private JsonWriter(String root, boolean model) {
+    path = new StringBuilder(root);
+    this.model = model;
+  }
 
   static byte[] bytes(Object value) {
-    var writer = new JsonWriter();
-    writer.value(value);
-    while (!writer.stack.isEmpty()) {
-      writer.advance(writer.stack.element());
+    return new JsonWriter("json", false).write(value);
+  }
+
+  static byte[] model(Map<String, Object> body) {
+    return new JsonWriter("", true).write(body);
+  }
+
+  private byte[] write(Object value) {
+    value(value);
+    while (!stack.isEmpty()) {
+      advance(stack.element());
     }
-    return writer.output.toString().getBytes(StandardCharsets.UTF_8);
+    return output.toString().getBytes(StandardCharsets.UTF_8);
   }
 
   private void value(Object value) {
@@ -59,7 +74,7 @@ final class JsonWriter {
 
   private void open(Object source, Iterator<?> children, char delimiter) {
     if (!ancestors.add(source)) {
-      throw new IllegalArgumentException("Cyclic JSON value at " + path);
+      throw new IllegalArgumentException("Cyclic JSON value at " + place());
     }
     output.append(delimiter);
     stack.push(new Container(source, children, path.length()));
@@ -93,7 +108,7 @@ final class JsonWriter {
     }
     quote(field);
     output.append(':');
-    path.append('.').append(field);
+    path.append(path.isEmpty() ? "" : ".").append(field);
     value(entry.getValue());
   }
 
@@ -113,10 +128,21 @@ final class JsonWriter {
   }
 
   private IllegalArgumentException invalid() {
-    return new IllegalArgumentException("Invalid JSON value at " + path);
+    return new IllegalArgumentException("Invalid JSON value at " + place());
+  }
+
+  private String place() {
+    if (!model) {
+      return path.toString();
+    }
+    return WIRE_WORD.matcher(path).replaceAll(word -> word.group(1).toUpperCase(Locale.ROOT));
   }
 
   private void quote(String text) {
+    // A lone surrogate in a model's text cannot reach the API as the text the caller gave.
+    if (model && Transport.malformed(text)) {
+      throw new IllegalArgumentException(place() + " must contain well-formed Unicode");
+    }
     output.append('"');
     for (int index = 0; index < text.length(); index++) {
       char character = text.charAt(index);

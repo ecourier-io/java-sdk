@@ -19,10 +19,12 @@ final class FixtureCall {
           Map.entry(ForbiddenException.class, "forbidden"),
           Map.entry(FailedDependencyException.class, "failed_dependency"),
           Map.entry(ValidationException.class, "validation"),
+          Map.entry(RateLimitExceededException.class, "rate_limit_exceeded"),
           Map.entry(EcourierException.class, "api"),
           Map.entry(NetworkException.class, "network"),
-          Map.entry(InvalidResponseException.class, "invalid_response"),
+          Map.entry(UnexpectedResponseException.class, "unexpected_response"),
           Map.entry(MissingResponseFieldException.class, "missing_response_field"),
+          Map.entry(InvalidResponseFieldException.class, "invalid_response_field"),
           Map.entry(IllegalArgumentException.class, "invalid_argument"));
 
   private FixtureCall() {}
@@ -232,7 +234,11 @@ final class FixtureCall {
         "response",
         "fields",
         "dataClass",
-        "field");
+        "field",
+        "retryAfter",
+        "limit",
+        "remaining",
+        "resetsAt");
     for (var entry : expected.properties()) {
       String name = entry.getKey();
       String path = "expect.error." + name;

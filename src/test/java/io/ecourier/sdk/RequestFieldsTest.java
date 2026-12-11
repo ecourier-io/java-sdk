@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -68,6 +69,128 @@ class RequestFieldsTest {
               () -> companies.submitAuthorisationPdf("registration", data));
       assertEquals("signer." + field + " must contain well-formed Unicode", error.getMessage());
       assertEquals(0, calls.get());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"firstName", "lastName", "title"})
+  void rejectsMalformedSignerTextBeforeCompanyCreation(String field) throws Exception {
+    String malformed = "Private\uD800";
+    var signer =
+        CompanyAuthorisationSignerData.builder()
+            .firstName(field.equals("firstName") ? malformed : "René")
+            .lastName(field.equals("lastName") ? malformed : "Lind")
+            .title(field.equals("title") ? malformed : "Director")
+            .build();
+    var data =
+        CreateCompanyData.builder()
+            .name("Lind")
+            .country("DK")
+            .companyNo("130")
+            .signer(signer)
+            .build();
+    var calls = new AtomicInteger();
+    try (var api =
+        new LocalApi(
+            exchange -> {
+              calls.incrementAndGet();
+              LocalApi.reply(exchange, 422, "{}");
+            })) {
+      var companies = api.client().companies();
+      var error = assertThrows(IllegalArgumentException.class, () -> companies.create(data));
+      assertEquals("signer." + field + " must contain well-formed Unicode", error.getMessage());
+      assertEquals(0, calls.get());
+    }
+  }
+
+  @Test
+  void namesMalformedInvoiceTextByItsPathBeforeSending() throws Exception {
+    var line =
+        InvoiceLineData.builder().id("1").name("Service").sellersItemId("Private\uDC00").build();
+    var invoice =
+        InvoiceDocumentData.builder()
+            .type(InvoiceDocumentType.INVOICE)
+            .id("A-14")
+            .issueDate(java.time.LocalDate.of(2026, 3, 16))
+            .currency(Currency.DKK)
+            .supplier(null)
+            .customer(null)
+            .lines(List.of(line))
+            .totals(null)
+            .build();
+    var calls = new AtomicInteger();
+    try (var api =
+        new LocalApi(
+            exchange -> {
+              calls.incrementAndGet();
+              LocalApi.reply(exchange, 422, "{}");
+            })) {
+      var documents = api.client().documents();
+      var error =
+          assertThrows(
+              IllegalArgumentException.class, () -> documents.sendJson(Channel.PEPPOL, invoice));
+      assertEquals(
+          "document.lines[0].sellersItemId must contain well-formed Unicode", error.getMessage());
+      assertEquals(0, calls.get());
+    }
+  }
+
+  private static final String UNUSUAL_FIRST_NAME = "A\uD842\uDFB7";
+  private static final String UNUSUAL_LAST_NAME = "Dahl\uFFFD";
+
+  private static CompanyAuthorisationSignerData unusualSigner() {
+    return CompanyAuthorisationSignerData.builder()
+        .firstName(UNUSUAL_FIRST_NAME)
+        .lastName(UNUSUAL_LAST_NAME)
+        .title("Direktør")
+        .build();
+  }
+
+  @Test
+  void jsonKeepsSupplementaryAndReplacementCharactersInSignerText() throws Exception {
+    var data =
+        CreateCompanyData.builder()
+            .name("Lind")
+            .country("DK")
+            .companyNo("130")
+            .signer(unusualSigner())
+            .build();
+    var body = new AtomicReference<byte[]>();
+    try (var api =
+        new LocalApi(
+            exchange -> {
+              body.set(exchange.getRequestBody().readAllBytes());
+              LocalApi.reply(exchange, 422, "{}");
+            })) {
+      var client = api.client();
+      assertThrows(ValidationException.class, () -> client.companies().create(data));
+      var signer = FixtureData.JSON.readTree(body.get()).required("signer");
+      assertEquals(UNUSUAL_FIRST_NAME, signer.required("first_name").textValue());
+      assertEquals(UNUSUAL_LAST_NAME, signer.required("last_name").textValue());
+      assertEquals("Direktør", signer.required("title").textValue());
+    }
+  }
+
+  @Test
+  void multipartKeepsSupplementaryAndReplacementCharactersInSignerText() throws Exception {
+    var data =
+        SubmitAuthorisationPdfData.builder().pdf(new byte[] {1}).signer(unusualSigner()).build();
+    var body = new AtomicReference<byte[]>();
+    try (var api =
+        new LocalApi(
+            exchange -> {
+              body.set(exchange.getRequestBody().readAllBytes());
+              LocalApi.reply(exchange, 422, "{}");
+            })) {
+      var client = api.client();
+      assertThrows(
+          ValidationException.class,
+          () -> client.companies().submitAuthorisationPdf("registration", data));
+      String form = new String(body.get(), StandardCharsets.UTF_8);
+      assertTrue(
+          form.contains("name=\"signer[first_name]\"\r\n\r\n" + UNUSUAL_FIRST_NAME + "\r\n"));
+      assertTrue(form.contains("name=\"signer[last_name]\"\r\n\r\n" + UNUSUAL_LAST_NAME + "\r\n"));
+      assertTrue(form.contains("name=\"signer[title]\"\r\n\r\nDirektør\r\n"));
     }
   }
 
