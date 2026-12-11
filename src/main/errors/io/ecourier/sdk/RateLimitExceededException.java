@@ -8,8 +8,9 @@ import java.util.regex.Pattern;
 
 /**
  * The team sent more requests in a minute than its rate limit allows (HTTP 429). The SDK does not
- * send the request again. Each member is read from a header of the response, and is empty when the
- * header is missing or is not a whole number written in digits alone.
+ * send the request again. Each getter reads its own response header and is empty if the header is
+ * missing, contains anything other than digits, or exceeds the range of its integer or timestamp.
+ * The original headers are available through {@link #getResponse()}.
  */
 public final class RateLimitExceededException extends EcourierException {
   private static final long serialVersionUID = 1L;

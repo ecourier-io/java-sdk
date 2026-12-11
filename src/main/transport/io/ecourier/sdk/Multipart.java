@@ -38,7 +38,7 @@ final class Multipart {
   }
 
   private void field(String name, String value, String argument) {
-    Transport.requireUnicode(required(value, argument), argument);
+    Transport.requireUnicode(required(value, argument), "data." + argument);
     line("--" + boundary);
     line("Content-Disposition: form-data; name=\"" + name + "\"");
     line("");

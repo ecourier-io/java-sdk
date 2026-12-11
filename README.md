@@ -57,6 +57,8 @@ The default base URL is `https://api.ecourier.io/v1`. Both timeouts are positive
 
 Use `body(byte[])` for a raw body. Calling `json(null)` sends JSON null. An uncalled setter omits the body. Raw requests and the resources' `get` methods return the original HTTP response with its bytes.
 
+`json(...)` checks that string values and object keys contain well-formed Unicode. An unpaired surrogate raises `IllegalArgumentException` before sending. The message identifies the value, such as `json.lines[0].description`, or the containing object if a key is malformed.
+
 ## Companies and pagination
 
 A list makes its first request when you start iterating. Each iterator fetches another page only as needed. Use `page(number)` for direct access to one page and its totals.
@@ -129,7 +131,7 @@ Creating a participant queues registration on its configured channels. Check eac
 
 Omit a builder setter to leave its field out of the request. Call a nullable setter with null to send JSON null. For a participant update, this lets you leave the capability set unchanged or reset it to the default.
 
-Text in a data object reaches the API unchanged. It must be well-formed Unicode. A string with an unpaired surrogate raises `IllegalArgumentException` before the request is sent, and the message names the field, such as `signer.firstName`.
+Text in a data object reaches the API unchanged. It must be well-formed Unicode. A string with an unpaired surrogate raises `IllegalArgumentException` before the request is sent. The message names the field starting from the method argument, such as `company.signer.firstName` for `companies().create(company)`.
 
 ```java
 static ParticipantData registerParticipant(EcourierClient client, String companyId) {
@@ -198,7 +200,11 @@ static SendDocumentData invoice(EcourierClient client, InvoicePartyData supplier
             .taxAmount("25.00").totalAmount("125.00").build()).build();
     return client.documents().sendJson(Channel.PEPPOL, document);
 }
+```
 
+On NemHandel, eCourier writes the UUID to the document XML and returns it as `ubl.uuid`. If you omit it, eCourier generates one. Peppol ignores this field. If you’re unsure whether a submission succeeded, resending it with the same UUID can deliver the invoice twice.
+
+```java
 static void inspectDocuments(EcourierClient client, String id) {
     var all = client.documents().list();
     var pending = client.documents().list(
@@ -292,7 +298,7 @@ static void findLater(EcourierClient client, String id) throws InterruptedExcept
 }
 ```
 
-`getRetryAfter()` is the number of seconds to wait before trying again. `getLimit()` is the number of requests allowed in a minute, `getRemaining()` the number left in the current minute, and `getResetsAt()` the instant the limit resets. Each is read from a header of the response and is empty when the header is missing or is not a whole number.
+`getRetryAfter()` is the number of seconds to wait before trying again. `getLimit()` is the number of requests allowed in a minute, `getRemaining()` the number left in the current minute, and `getResetsAt()` the instant the limit resets. Each getter is empty if its header is missing, contains anything other than digits, or exceeds the range of its `Integer` or `Instant`. The other getters are read independently. Use `error.getResponse().headers()` to read the original header text.
 
 ### Failures without an error response
 

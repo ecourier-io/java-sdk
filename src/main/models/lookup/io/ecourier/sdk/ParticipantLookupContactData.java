@@ -2,7 +2,10 @@ package io.ecourier.sdk;
 
 import java.util.Optional;
 
-/** A contact on the business card of a participant that was looked up. */
+/**
+ * A contact on the participant's business card. Each getter returns an empty {@link Optional} when
+ * the card supplies no value for that field.
+ */
 public final class ParticipantLookupContactData {
   private final Optional<String> type;
   private final Optional<String> name;
@@ -16,22 +19,22 @@ public final class ParticipantLookupContactData {
     email = fields.optional("email", Fields::string);
   }
 
-  /** {@return the kind of contact, as the business card describes it, when given} */
+  /** {@return the contact type as free text, exactly as supplied on the business card} */
   public Optional<String> getType() {
     return type;
   }
 
-  /** {@return the name of the person or department, when given} */
+  /** {@return the contact's name on the business card} */
   public Optional<String> getName() {
     return name;
   }
 
-  /** {@return the telephone number, when given} */
+  /** {@return the contact's telephone number on the business card} */
   public Optional<String> getPhoneNumber() {
     return phoneNumber;
   }
 
-  /** {@return the email address, when given} */
+  /** {@return the contact's email address on the business card} */
   public Optional<String> getEmail() {
     return email;
   }

@@ -130,7 +130,7 @@ class ErrorContractTest {
   @ParameterizedTest
   @ValueSource(
       strings = {"", "-1", "+1", "1.0", "1e3", "0x10", "4 2", "99999999999999999999999999"})
-  void rateLimitMembersAreEmptyForHeadersThatAreNotWholeNumbers(String value) throws Exception {
+  void rateLimitMembersAreEmptyForUnreadableHeaders(String value) throws Exception {
     try (var api =
         new LocalApi(
             exchange -> {
@@ -145,6 +145,49 @@ class ErrorContractTest {
       assertEquals(Optional.empty(), error.getRetryAfter());
       assertEquals(Optional.empty(), error.getLimit());
       assertEquals(Optional.empty(), error.getResetsAt());
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {"Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"})
+  void onlyTheOutOfRangeRateLimitMemberIsEmpty(String oversizedHeader) throws Exception {
+    long lastSecond = Instant.MAX.getEpochSecond();
+    String oversized =
+        Long.toString(
+            oversizedHeader.equals("X-RateLimit-Reset")
+                ? lastSecond + 1
+                : (long) Integer.MAX_VALUE + 1);
+    try (var api =
+        new LocalApi(
+            exchange -> {
+              var headers = exchange.getResponseHeaders();
+              headers.set("Retry-After", Integer.toString(Integer.MAX_VALUE));
+              headers.set("X-RateLimit-Limit", Integer.toString(Integer.MAX_VALUE));
+              headers.set("X-RateLimit-Remaining", Integer.toString(Integer.MAX_VALUE));
+              headers.set("X-RateLimit-Reset", Long.toString(lastSecond));
+              headers.set(oversizedHeader, oversized);
+              LocalApi.reply(exchange, 429, "{}");
+            })) {
+      var client = api.client();
+      var error =
+          assertThrows(RateLimitExceededException.class, () -> client.request("GET", "/local"));
+      assertEquals(429, error.getStatus());
+      assertEquals(
+          Optional.of(oversized), error.getResponse().headers().firstValue(oversizedHeader));
+      var atMax = Optional.of(Integer.MAX_VALUE);
+      assertEquals(
+          oversizedHeader.equals("Retry-After") ? Optional.empty() : atMax, error.getRetryAfter());
+      assertEquals(
+          oversizedHeader.equals("X-RateLimit-Limit") ? Optional.empty() : atMax, error.getLimit());
+      assertEquals(
+          oversizedHeader.equals("X-RateLimit-Remaining") ? Optional.empty() : atMax,
+          error.getRemaining());
+      assertEquals(
+          oversizedHeader.equals("X-RateLimit-Reset")
+              ? Optional.empty()
+              : Optional.of(Instant.ofEpochSecond(lastSecond)),
+          error.getResetsAt());
     }
   }
 
