@@ -9,6 +9,7 @@ jobs:
     uses: ./.github/workflows/check.yml
   publish:
     needs: check
+    environment: Maven
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
