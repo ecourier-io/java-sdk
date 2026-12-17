@@ -2,6 +2,7 @@ package io.ecourier.sdk;
 
 import java.io.InputStream;
 import java.net.http.HttpResponse;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -72,11 +73,26 @@ public final class DocumentsResource {
    * @return the assigned document identifier
    */
   public SendDocumentData sendJson(Channel channel, InvoiceDocumentData document) {
+    return sendJson(channel, document, DocumentsSendJsonOptions.builder().build());
+  }
+
+  /**
+   * Submits a structured invoice or credit note.
+   *
+   * @param channel the delivery network
+   * @param document the structured document
+   * @param options the idempotency settings
+   * @return the assigned document identifier
+   */
+  public SendDocumentData sendJson(
+      Channel channel, InvoiceDocumentData document, DocumentsSendJsonOptions options) {
     // Both top-level fields already have their public argument names.
     return send(
         "/documents/json",
         RequestOptions.forModel(
-            "", Map.of("channel", channel.value(), "document", document.body())));
+            "",
+            Map.of("channel", channel.value(), "document", document.body()),
+            submissionHeaders(options.idempotencyKey, options.idempotencyKeyTtl)));
   }
 
   /**
@@ -98,7 +114,39 @@ public final class DocumentsResource {
       String senderId,
       IdentifierScheme recipientScheme,
       String recipientId) {
-    var headers =
+    return sendXml(
+        xml,
+        channel,
+        senderScheme,
+        senderId,
+        recipientScheme,
+        recipientId,
+        DocumentsSendXmlOptions.builder().build());
+  }
+
+  /**
+   * Submits the exact XML bytes to eCourier for asynchronous validation and delivery. Use the
+   * returned document ID with {@link #find(String)} or follow the outcome through webhooks.
+   *
+   * @param xml the original XML bytes
+   * @param channel the delivery network
+   * @param senderScheme the sender identifier scheme
+   * @param senderId the sender identifier
+   * @param recipientScheme the recipient identifier scheme
+   * @param recipientId the recipient identifier
+   * @param options the idempotency settings
+   * @return the assigned document identifier
+   */
+  public SendDocumentData sendXml(
+      byte[] xml,
+      Channel channel,
+      IdentifierScheme senderScheme,
+      String senderId,
+      IdentifierScheme recipientScheme,
+      String recipientId,
+      DocumentsSendXmlOptions options) {
+    var headers = submissionHeaders(options.idempotencyKey, options.idempotencyKeyTtl);
+    headers.putAll(
         Map.of(
             "Content-Type",
             "application/xml",
@@ -111,8 +159,19 @@ public final class DocumentsResource {
             "Ecourier-Recipient-Scheme",
             recipientScheme.value(),
             "Ecourier-Recipient-Id",
-            recipientId);
+            recipientId));
     return send("/documents/xml", RequestOptions.builder().headers(headers).body(xml).build());
+  }
+
+  private static Map<String, String> submissionHeaders(String key, Integer ttl) {
+    var headers = new LinkedHashMap<String, String>();
+    if (key != null) {
+      headers.put("Idempotency-Key", key);
+    }
+    if (ttl != null) {
+      headers.put("Idempotency-Key-TTL", ttl.toString());
+    }
+    return headers;
   }
 
   private SendDocumentData send(String path, RequestOptions options) {

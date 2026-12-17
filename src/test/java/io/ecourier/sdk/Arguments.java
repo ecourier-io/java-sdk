@@ -7,6 +7,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -78,6 +79,9 @@ final class Arguments {
   }
 
   private Object complex(JsonNode node, Type type, String path) throws IOException {
+    if (type == Instant.class) {
+      return Instant.parse(node.asText());
+    }
     if (type == LocalDate.class) {
       return LocalDate.parse(node.asText());
     }
@@ -111,10 +115,25 @@ final class Arguments {
   }
 
   Object call(Object resource, String name, JsonNode call, String... params) throws IOException {
+    return callWithOptions(resource, name, call, null, params);
+  }
+
+  Object callWithOptions(
+      Object resource, String name, JsonNode call, Class<?> options, String... params)
+      throws IOException {
     JsonNode args = call.path("args");
-    FixtureData.keys(args, "call.args", params);
-    Method method = method(resource.getClass(), name, params.length);
-    var values = new Object[params.length];
+    var extra = FixtureData.JSON.createObjectNode();
+    if (options == null) {
+      FixtureData.keys(args, "call.args", params);
+    } else {
+      extra.setAll((com.fasterxml.jackson.databind.node.ObjectNode) args);
+      extra.remove(Arrays.asList(params));
+    }
+    var values = new Object[params.length + (extra.isEmpty() ? 0 : 1)];
+    Method method = method(resource.getClass(), name, values.length);
+    if (!extra.isEmpty()) {
+      values[params.length] = builder(options, extra, "call.args");
+    }
     for (int index = 0; index < params.length; index++) {
       String param = params[index];
       values[index] =

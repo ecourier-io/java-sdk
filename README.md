@@ -183,6 +183,20 @@ Each document type lists the profiles the participant accepts it with. `getSuppo
 
 ## Documents
 
+Filter the list by `type`, `ublId` or `ublUuid`. Each accepts multiple values.
+Spaces, commas and leading zeroes are part of an identifier. Each list item exposes
+`getUbl().getId()` and `getUbl().getUuid()` when available. The creation window includes `createdFrom`
+and excludes `createdTo`. Use `Instant` values for both bounds.
+The SDK converts the bounds to UTC. The API accepts up to six fractional digits.
+
+Use `DocumentsSendJsonOptions` or `DocumentsSendXmlOptions` to supply the send options.
+For JSON and XML sends, set `idempotencyKey` to identify one submission.
+If the outcome is uncertain, repeat the same request with the same key in the same team
+and mode before expiry to get the original document ID. A different request with that
+key returns HTTP 422 (`Api.IdempotencyConflict`). Quote keys containing commas.
+The default lifetime is 24 hours. Set `idempotencyKeyTtl` in seconds (86400 to 2592000).
+The SDK does not retry automatically. A send without a key or after expiry can create a duplicate.
+
 Use XML to submit an existing document byte for byte. The returned document ID confirms acceptance for processing. Validation and delivery happen asynchronously. Follow the outcome with `client.documents().find(id)` or document webhooks. For a structured invoice or credit note, use the data builders. Supply decimal amounts as strings to preserve their precision.
 
 ```java

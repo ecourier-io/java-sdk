@@ -12,6 +12,7 @@ public final class DocumentListItemData {
   private final DocumentType type;
   private final Instant createdAt;
   private final Optional<DocumentCompanyData> company;
+  private final DocumentListUblData ubl;
   private final String webUrl;
 
   DocumentListItemData(Fields fields) {
@@ -24,6 +25,7 @@ public final class DocumentListItemData {
     company =
         fields.optional(
             "company", fields.model(DocumentCompanyData.class, DocumentCompanyData::new));
+    ubl = fields.required("ubl", fields.model(DocumentListUblData.class, DocumentListUblData::new));
     webUrl = fields.required("web_url", Fields::string);
   }
 
@@ -62,6 +64,11 @@ public final class DocumentListItemData {
     return company;
   }
 
+  /** {@return the identifiers in the business document} */
+  public DocumentListUblData getUbl() {
+    return ubl;
+  }
+
   /** {@return the document's page in the eCourier portal} */
   public String getWebUrl() {
     return webUrl;
@@ -83,6 +90,8 @@ public final class DocumentListItemData {
         + createdAt
         + ", company="
         + company.orElse(null)
+        + ", ubl="
+        + ubl
         + ", webUrl="
         + webUrl
         + "}";
