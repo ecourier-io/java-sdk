@@ -7,6 +7,23 @@ public final class DocumentType {
   /** The {@code ApplicationResponse} value. */
   public static final DocumentType APPLICATION_RESPONSE = new DocumentType("ApplicationResponse");
 
+  /** The {@code Catalogue} value. */
+  public static final DocumentType CATALOGUE = new DocumentType("Catalogue");
+
+  /** The {@code CatalogueDeletion} value. */
+  public static final DocumentType CATALOGUE_DELETION = new DocumentType("CatalogueDeletion");
+
+  /** The {@code CatalogueItemSpecificationUpdate} value. */
+  public static final DocumentType CATALOGUE_ITEM_SPECIFICATION_UPDATE =
+      new DocumentType("CatalogueItemSpecificationUpdate");
+
+  /** The {@code CataloguePricingUpdate} value. */
+  public static final DocumentType CATALOGUE_PRICING_UPDATE =
+      new DocumentType("CataloguePricingUpdate");
+
+  /** The {@code CatalogueRequest} value. */
+  public static final DocumentType CATALOGUE_REQUEST = new DocumentType("CatalogueRequest");
+
   /** The {@code CreditNote} value. */
   public static final DocumentType CREDIT_NOTE = new DocumentType("CreditNote");
 
@@ -30,6 +47,12 @@ public final class DocumentType {
 
   /** The {@code Reminder} value. */
   public static final DocumentType REMINDER = new DocumentType("Reminder");
+
+  /** The {@code Statement} value. */
+  public static final DocumentType STATEMENT = new DocumentType("Statement");
+
+  /** The {@code UtilityStatement} value. */
+  public static final DocumentType UTILITY_STATEMENT = new DocumentType("UtilityStatement");
 
   /** The {@code Other} value. */
   public static final DocumentType OTHER = new DocumentType("Other");

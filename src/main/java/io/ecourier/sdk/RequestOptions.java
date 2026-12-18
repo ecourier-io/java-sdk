@@ -31,7 +31,12 @@ public final class RequestOptions {
   }
 
   static RequestOptions forModel(String argument, Map<String, Object> body) {
-    var builder = builder();
+    return forModel(argument, body, Map.of());
+  }
+
+  static RequestOptions forModel(
+      String argument, Map<String, Object> body, Map<String, String> headers) {
+    var builder = builder().headers(headers);
     builder.json = JsonWriter.model(argument, body);
     return builder.build();
   }

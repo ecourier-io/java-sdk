@@ -146,12 +146,15 @@ final class FixtureCall {
       case "documents.index" -> args.list(resource, call, DocumentsListOptions.class);
       case "documents.details" ->
           args.call(resource, call.path("raw").asBoolean() ? "get" : "find", call, "document");
-      case "documents.send-json" -> args.call(resource, "sendJson", call, "channel", "document");
+      case "documents.send-json" ->
+          args.callWithOptions(
+              resource, "sendJson", call, DocumentsSendJsonOptions.class, "channel", "document");
       case "documents.send-xml" ->
-          args.call(
+          args.callWithOptions(
               resource,
               "sendXml",
               call,
+              DocumentsSendXmlOptions.class,
               "xml",
               "channel",
               "senderScheme",

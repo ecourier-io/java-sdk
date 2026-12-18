@@ -491,6 +491,30 @@ class ClientContractTest {
   }
 
   @Test
+  void invalidIdempotencyKeyIsRejectedWithoutExposingIt() {
+    var client =
+        new EcourierClient(
+            "local", EcourierClientOptions.builder().baseUrl("http://127.0.0.1").build());
+    var options = DocumentsSendXmlOptions.builder().idempotencyKey("private\nkey").build();
+    var error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                client
+                    .documents()
+                    .sendXml(
+                        new byte[0],
+                        Channel.PEPPOL,
+                        IdentifierScheme.GLN,
+                        "1",
+                        IdentifierScheme.GLN,
+                        "2",
+                        options));
+    assertTrue(error.getMessage().contains("Idempotency-Key"));
+    assertFalse(error.getMessage().contains("private"));
+  }
+
+  @Test
   void invalidHeaderIsAnArgumentError() {
     var client =
         new EcourierClient(
